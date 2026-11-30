@@ -1,0 +1,224 @@
+---
+title: "FM_Assignemnt 5"
+author: "Thanh Nguyen"
+date: "2026-11-30"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+cereals <- read.csv("C:/Users/beanv/OneDrive/Desktop/Fundamental of machine learning/Cereals.csv")
+head(cereals)
+str(cereals)
+dim(cereals)
+colSums(is.na(cereals))
+cereals_clean <- na.omit(cereals)
+dim(cereals_clean)
+colSums(is.na(cereals_clean))
+```
+```{r}
+#Part A
+cereals_num <- cereals_clean[, sapply(cereals_clean, is.numeric)]
+head(cereals_num)
+dim(cereals_num)
+cereals_scaled <- scale(cereals_num)
+head(cereals_scaled)
+
+library(cluster)
+hc_single <- agnes(cereals_scaled, metric = "euclidean",
+                   method = "single")
+hc_complete <- agnes(cereals_scaled, metric = "euclidean",
+                   method = "complete")
+hc_average <- agnes(cereals_scaled, metric = "euclidean",
+                   method = "average")
+hc_ward <- agnes(cereals_scaled, metric = "euclidean",
+                   method = "ward")
+coefficients <- c(
+  Single = hc_single$ac,
+  Complete = hc_complete$ac,
+  Average = hc_average$ac,
+  Ward = hc_ward$ac
+)
+
+round(coefficients, 4)
+best_hc <- hc_ward
+#Four linkage methods were compared using the agglomerative coefficient: single (0.6068), complete (0.8354), average (0.7766), and Ward (0.9046). Ward's method was selected because it had the highest agglomerative coefficient, indicating the strongest clustering structure among the four methods.
+```
+```{r}
+#Part B
+plot(as.hclust(best_hc),
+     main = "Hierarchical Clustering - Ward's Method",
+     xlab = "Cereals",
+     ylab = "Height",
+     sub = "",
+     labels = FALSE)
+distance_matrix <- dist(cereals_scaled, method = "euclidean")
+silhouette_score <- sapply(2:10, function(k) {
+  cluster <- cutree(as.hclust(best_hc),  k = k)
+  mean(silhouette(cluster, distance_matrix)[, 3])
+})
+data.frame(
+  Clusters = 2:10,
+  Silhouette = round(silhouette_score, 4)
+)
+plot(2:10, silhouette_score,
+     type = "b",
+     pch =  19,
+     xlab = "Number of Clusters (k)",
+     ylab = "Average Silhouette Score",
+     main = "Silhouette Analysis")
+best_k <- which.max(silhouette_score) + 1
+best_k
+cereals_clean$Cluster <- cutree(
+  as.hclust(best_hc), k = best_k
+)
+table(cereals_clean$Cluster)
+plot(as.hclust(best_hc),
+     main = "Ward's Method - 10 Clusters",
+     xlab = "Cereals",
+     ylab = "Height",
+     sub = "",
+     labels = FALSE)
+rect.hclust(as.hclust(best_hc),
+            k = best_k,
+            border = 2:11)
+#I would choose 10 clusters based on the dendrogram and silhouette analysis. Among the cluster sizes tested, 10 clusters produced the highest average silhouette score of 0.3138. Although the score indicates relatively weak separation between clusters, 10 clusters provide the best clustering structure among the tested options using Ward's method.
+```
+```{r}
+#Part C
+cluster_means <- aggregate(
+  cereals_num,
+  by = list(Cluster = cereals_clean$Cluster),
+  FUN = mean
+)
+cluster_means[, -1] <- round(cluster_means[, -1], 2)
+print(cluster_means)
+split(cereals_clean$name, cereals_clean$Cluster)
+set.seed(123)
+index_A <- sample(
+  1:nrow(cereals_num),
+  size = floor(0.6 * nrow(cereals_num))
+)
+partition_A <- cereals_num[index_A, ]
+partition_B <- cereals_num[-index_A, ]
+dim(partition_A)
+dim(partition_B)
+partition_A_scaled <- scale(partition_A)
+partition_B_scaled <- scale(
+  partition_B,
+  center = attr(partition_A_scaled, "scaled:center"),
+  scale = attr(partition_A_scaled, "scaled:scale")
+)
+hc_A <- agnes(
+  partition_A_scaled,
+  metric = "euclidean",
+  method = "ward"
+)
+clusters_A <- cutree(as.hclust(hc_A), k =  best_k)
+table(clusters_A)
+centroids_A <- aggregate(
+  partition_A_scaled,
+  by = list(Cluster = clusters_A),
+  FUN = mean
+)
+print(round(centroids_A, 3))
+centroid_matrix <- as.matrix(centroids_A[, -1])
+clusters_B <- apply(partition_B_scaled,  1, function(x) {
+  distances <- apply(centroid_matrix, 1, function (y) {
+    sqrt(sum((x - y)^2))
+  })
+  centroids_A$Cluster[which.min(distances)]
+})
+table(clusters_B)
+length(clusters_B)
+original_clusters_B <- cereals_clean$Cluster[-index_A]
+comparison_table <- table(
+  Original = original_clusters_B,
+  Predicted = clusters_B
+)
+print(comparison_table)
+library(mclust)
+ari <- adjustedRandIndex(
+  original_clusters_B,
+  clusters_B
+)
+round(ari, 4)
+#Cluster Structure: The analysis yielded 10 groups, ranging in size from 2 to 21 types of cereal. Group 1 had the highest fiber content and the highest consumer ratings, while Group 3 had the highest sugar content and the lowest ratings. Group 6 had the highest protein content, and Group 8 had a very low sodium content. These results indicate clear differences in nutritional characteristics among the groups.
+
+#Cluster Stability: The dataset is divided into two parts: A (44 types of cereals) and B (30 types of cereals). The cereals in part B are assigned to the nearest cluster centers derived from part A. The Adjusted Rand Index (ARI) is 0.6932, indicating a relatively high level of similarity compared to the initial clustering results. Consequently, the clusters exhibit reasonably good stability, although some discrepancies remain.
+```
+```{r}
+#Part D
+healthy_num <- cereals_clean[, c(
+  "calories", "protein", "fat",
+  "sodium", "fiber", "sugars",
+  "potass", "vitamins"
+)]
+head(healthy_num)
+dim(healthy_num)
+healthy_per_oz <- healthy_num / cereals_clean$weight
+head(healthy_per_oz)
+healthy_scaled <- scale(healthy_per_oz)
+head(healthy_scaled)
+weights <- c(
+  calories = 1,
+  protein = 1,
+  fat = 1,
+  sodium = 2,
+  fiber = 2,
+  sugars = 2,
+  potass = 1,
+  vitamins = 1
+)
+healthy_weight <- sweep(
+  healthy_scaled, 2, 
+  sqrt(weights[colnames(healthy_scaled)]), "*"
+)
+head(healthy_weight)
+healthy_hc <- agnes(
+  healthy_weight,
+  metric = "euclidean",
+  method = "ward"
+)
+plot(as.hclust(healthy_hc),
+     main = "Hierarchical Clustering of Healthy Cereals",
+     xlab = "Cereals",
+     ylab = "Height",
+     labels = FALSE,
+     sub = "")
+healthy_dist <- dist(healthy_weight, method = "euclidean")
+healthy_silhouette <- sapply(2:10, function(k) {
+  clusters <- cutree(as.hclust(healthy_hc), k = k)
+  mean(silhouette(clusters, healthy_dist)[, 3])
+})
+data.frame(
+  Clusters = 2:10,
+  Silhouette = round(healthy_silhouette,  4)
+)
+healthy_k <- which.max(healthy_silhouette) + 1
+healthy_k
+cereals_clean$Healthy_Cluster <- cutree(
+  as.hclust(healthy_hc), k = healthy_k
+)
+table(cereals_clean$Healthy_Cluster)
+healthy_means <- aggregate(
+  healthy_per_oz,
+  by = list(Cluster = cereals_clean$Healthy_Cluster),
+  FUN = mean
+)
+round(healthy_means, 2)
+cereals_clean$name[cereals_clean$Healthy_Cluster == 1]
+cereals_clean[cereals_clean$Healthy_Cluster == 1,
+              c("name", "calories", "protein", "fat",
+                "sodium", "fiber", "sugars", "potass",
+                "vitamins")]
+data.frame(
+  Clusters = 2:10,
+  Silhouette = round(healthy_silhouette, 4)
+)
+#I would choose Cluster 1 as the group of healthy cereals based on the findings of the hierarchical clustering. All-Bran, 100% Bran, and All-Bran with Extra Fiber are present in this cluster. Compared to the Cluster 2 average, these cereals have less sugar and fat and more fiber and protein. Nutritional variables have varied measurement units, so the data should be harmonized and adjusted to the same serving weight. The variables shouldn't be given identical weight, though. Since fiber, sugar, and sodium are especially important to a healthy diet, they were given higher weights. When choosing cereals for elementary schools, the salt content of Cluster 1 should be taken into account even if it is the healthier option.
+```
+
